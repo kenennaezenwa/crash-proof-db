@@ -13,6 +13,24 @@ I built it to learn how replicated databases work, so it uses no database or con
 
 If no follower replies within 3 seconds, the client gets a 503. The save is then unconfirmed, and may still go through later.
 
+## Live demo
+
+```powershell
+python demo.py
+```
+
+This one command starts all three servers and opens a page in your browser. It needs the setup from [Run it](#run-it) first. Press Ctrl+C to stop everything.
+
+On the page you can save a colour, shut down or restart any server, and watch what happens:
+
+- Shutting down a server really kills its process.
+- Each log is read from that server's own file.
+- A dot moves only after its entry has reached a follower's disk. The movement is slowed down so you can see it.
+
+If the leader is down, saving and reading pause until it's back.
+
+The demo uses ports 8100 to 8103 on `127.0.0.1`. If those are taken, choose others with `--port`. Each run starts empty and uses a temporary folder.
+
 ## Run it
 
 You need Python 3.10 or newer. These commands are for Windows PowerShell:
@@ -23,7 +41,7 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Start each server in its own terminal, with the environment activated:
+To run the servers without the demo, start each one in its own terminal, with the environment activated:
 
 ```powershell
 python server.py 1
@@ -58,10 +76,14 @@ The tests include killing all three server processes while saves are arriving, t
 | `follower.py` | Accepts copies from the leader |
 | `main.py` | The HTTP routes |
 | `server.py` | Starts one server |
+| `cluster.py` | Starts, kills and inspects the three servers for the demo |
+| `demo.py` | Runs the demo and its page |
+| `static/` | The demo page: plain HTML, CSS and JavaScript |
 
 ## Limits
 
 - The leader is fixed. If it stops, the database is unavailable until it returns.
 - If the leader's disk is lost, its log must be restored by hand. The leader refuses requests when it sees that a follower is ahead of it, but it can't detect every case.
 - The log is never compacted, so it keeps growing, and each server also holds the whole log in memory.
+- The demo has no limits on who can shut servers down, so it is not ready to go online.
 - There is no login or encryption, so the servers only listen on `127.0.0.1`.

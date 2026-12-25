@@ -3,7 +3,9 @@
 import argparse
 import os
 import socket
+import sys
 from pathlib import Path
+from threading import Thread
 
 import httpx2
 import uvicorn
@@ -31,19 +33,40 @@ def http_sender(url: str) -> Send:
     return send
 
 
+def claim_port(port: int) -> socket.socket:
+    """Reserve a port, or raise OSError if another program is using it."""
+    sock = socket.socket()
+    try:
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((HOST, port))
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def stop_with_parent() -> None:
+    """Exit when the program that started us does, however it ended."""
+    # The parent holds the other end of our stdin, so this read ends when it dies.
+    sys.stdin.buffer.read()
+    os._exit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("node", type=int, choices=[LEADER, *FOLLOWERS])
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--base-port", type=int, default=8000)
+    parser.add_argument("--stop-with-parent", action="store_true")
     args = parser.parse_args()
 
     # Claim the port before opening the log, so that starting the same server
     # twice fails here instead of having two programs write to one file.
-    sock = socket.socket()
-    if os.name != "nt":
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind((HOST, args.base_port + args.node))
+    sock = claim_port(args.base_port + args.node)
+
+    if args.stop_with_parent:
+        Thread(target=stop_with_parent, daemon=True).start()
 
     log = Log(args.data_dir / f"node{args.node}.log")
     if args.node == LEADER:

@@ -59,3 +59,17 @@ How each stage works, in plain English, with one likely interview question.
 **Question:** What happens if the leader dies and never comes back?
 
 **Answer:** The system stops accepting saves and reads, because the leader is fixed. Every confirmed save is still on at least one follower, so no data is lost, but someone has to recover it by hand. Fixing that needs automatic leader election, like in Raft. It also needs a way to stop an old leader that comes back from still acting as leader.
+
+## Stage 6: the live demo
+
+**What:** `python demo.py` starts the three real servers and a small web page that controls them. The page asks for the current state a few times a second. That state comes from three places: whether each process is alive, what is in each log file, and the leader's own answers to saves and reads.
+
+**Why:** The page must show what really happened. The demo reads the log files directly, so it can show what is on a server's disk even when that server is dead. The page moves a dot only when a new entry has appeared in a follower's file. The real copy takes milliseconds, so the movement is a slowed-down replay.
+
+**Shutting down:** The demo kills the process and then waits until its port is free, which shows the server has really gone. The servers also watch a pipe from the demo and exit when it closes, so none are left running if the demo itself is killed.
+
+**Four results:** A save can be confirmed, not confirmed, not saved or unknown. "Unknown" is when the leader dies before answering. The save may be on its disk, so calling it failed could be wrong.
+
+**Question:** Why does the page ask for updates repeatedly instead of using WebSockets?
+
+**Answer:** Asking every 400 milliseconds is simple, and it recovers by itself if a request fails. WebSockets would send updates sooner, but the animation is slowed down anyway, so nobody would notice. With many visitors I would think again, because every open page makes the server read the logs each time.

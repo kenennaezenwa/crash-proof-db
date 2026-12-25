@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crash-proof database: live demo</title>
+  <meta name="description" content="Save a colour to three real servers, then shut them down and see what survives.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Try to lose this colour</h1>
+      <p>Pick a colour and it is saved to three real servers. Then shut some down and see what survives.</p>
+    </header>
+
+    <section class="save" aria-labelledby="save-title">
+      <div>
+        <h2 id="save-title">Save a colour</h2>
+        <div id="colours" class="colours"></div>
+      </div>
+      <div class="current">
+        <h2>Reading it back gives</h2>
+        <p id="read" class="read">Connecting…</p>
+      </div>
+    </section>
+
+    <p id="verdict" class="verdict" role="status" data-outcome="none">
+      <strong id="verdict-title">Nothing saved yet</strong>
+      <span id="verdict-reason">A save is confirmed once two of the three servers have it on disk.</span>
+    </p>
+
+    <section id="cluster" class="cluster" aria-label="The three servers">
+      <div class="rail" aria-hidden="true">
+        <i class="drop"></i><i class="drop"></i><i class="drop"></i>
+      </div>
+      <div id="servers" class="servers"></div>
+    </section>
+
+    <p id="leader-note" class="leader-note">
+      <strong>If the leader is down, saving and reading pause until it’s back.</strong>
+      <span>The followers keep their copies, but neither takes over.</span>
+    </p>
+
+    <section class="history" aria-labelledby="history-title">
+      <h2 id="history-title">Your saves</h2>
+      <ol id="history"></ol>
+      <p id="history-empty">Your last five saves will be listed here.</p>
+    </section>
+
+    <footer>
+      <p>Everything here is real. Shutting down a server kills its process, and each log is read from that server’s own file. A dot moves only after its entry has reached the follower’s disk. The real trip takes milliseconds, so it is slowed down for you to see.</p>
+      <p><a href="https://github.com/kenennaezenwa/crash-proof-db">Read the code on GitHub</a></p>
+    </footer>
+  </main>
+
+  <template id="server-template">
+    <article class="server">
+      <h3></h3>
+      <p class="status"><i></i><span></span></p>
+      <p class="pid"></p>
+      <button type="button" class="power"></button>
+      <h4>Log on disk</h4>
+      <ol class="log"></ol>
+      <p class="more"></p>
+    </article>
+  </template>
+
+  <script src="/app.js"></script>
+</body>
+</html>

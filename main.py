@@ -8,6 +8,8 @@ from follower import Follower, MissingEntriesError
 from leader import Leader, NotConfirmedError, NotReadyError
 from log import Entry
 
+NOT_CONFIRMED = "Not confirmed. It may still be saved later."
+
 
 class SaveRequest(BaseModel):
     # The limit keeps a batch of entries small enough to send in one request.
@@ -34,9 +36,7 @@ def create_leader_app(leader: Leader) -> FastAPI:
         except NotReadyError as error:
             raise HTTPException(status_code=503, detail=str(error))
         except NotConfirmedError:
-            raise HTTPException(
-                status_code=503, detail="Not confirmed. It may still be saved later."
-            )
+            raise HTTPException(status_code=503, detail=NOT_CONFIRMED)
         return {"key": key, "value": body.value}
 
     @app.get("/keys/{key}")
