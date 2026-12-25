@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+
+# Tests
+pytest
+httpx2
