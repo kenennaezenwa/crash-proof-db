@@ -4,6 +4,40 @@ A small key-value database that keeps three copies of its data, written in Pytho
 
 I built it to learn how replicated databases work, so it uses no database or consensus library. [NOTES.md](NOTES.md) explains each stage and the reasons behind it.
 
+## See it work
+
+These pictures are from the [live demo](#live-demo), which controls three real server processes.
+
+### 1. All three servers running
+
+![The demo page with the leader, follower A and follower B all running. Each log lists Teal then Green, and the latest save, Green, is confirmed.](docs/images/1-all-running.png)
+
+Each save goes to the leader, which copies it to both followers. All three logs match, so every save is on three disks.
+
+### 2. Follower A is shut down, and saving still works
+
+![Follower A is shut down with two entries in its log. The leader and follower B are running with five entries each, and the latest save, Blue, is confirmed.](docs/images/2-follower-down.png)
+
+The leader and follower B both have the new saves on disk. That is two of the three, so the saves are confirmed without follower A.
+
+### 3. Follower A catches up
+
+![Follower A has restarted and is marked as catching up. Dots numbered 3, 4 and 5 are moving from the leader towards it.](docs/images/3-catching-up.png)
+
+After its restart, follower A tells the leader the last entry it has, and the leader sends the three it missed. The dots are a slowed-down replay of entries that have already reached its disk.
+
+### 4. All three match again
+
+![All three servers are running, and each log lists the same five entries: Teal, Green, Coral, Amber and Blue.](docs/images/4-all-matching.png)
+
+Follower A now has every save it missed, in the same order as the others.
+
+### 5. Both followers are down, so a save is not confirmed
+
+![Both followers are shut down. The latest save, Plum, is marked not confirmed and appears only in the leader's log. Reading still gives Blue.](docs/images/5-not-confirmed.png)
+
+Only the leader has Plum on disk, and one copy is not enough to confirm it. Reading still gives Blue, the last confirmed save, and Plum will be confirmed if a follower comes back.
+
 ## How a save works
 
 1. The client sends the save to the leader (server 1).
