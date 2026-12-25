@@ -1,40 +1,65 @@
-from pathlib import Path
-from threading import Lock
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from log import Entry, Log
-from store import Store
+from follower import Follower, MissingEntriesError
+from leader import Leader, NotConfirmedError, NotReadyError
+from log import Entry
 
 
 class SaveRequest(BaseModel):
-    value: str
+    # The limit keeps a batch of entries small enough to send in one request.
+    value: str = Field(max_length=65_536)
 
 
-def create_app(log_path: Path) -> FastAPI:
-    app = FastAPI()
-    log = Log(log_path)
-    store = Store()
-    lock = Lock()  # keeps the log and the store in the same order
+class ReplicateRequest(BaseModel):
+    entries: list[Entry]
 
-    # Rebuild memory by repeating every save in the log.
-    for entry in log.entries:
-        store.set(entry.key, entry.value)
+
+def create_leader_app(leader: Leader) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        leader.start()
+        yield
+        leader.stop()
+
+    app = FastAPI(lifespan=lifespan)
 
     @app.put("/keys/{key}")
     def save_value(key: str, body: SaveRequest) -> dict[str, str]:
-        with lock:
-            log.append([Entry(log.last_index + 1, key, body.value)])  # disk first
-            store.set(key, body.value)  # then memory
+        try:
+            leader.save(key, body.value)
+        except NotReadyError as error:
+            raise HTTPException(status_code=503, detail=str(error))
+        except NotConfirmedError:
+            raise HTTPException(
+                status_code=503, detail="Not confirmed. It may still be saved later."
+            )
         return {"key": key, "value": body.value}
 
     @app.get("/keys/{key}")
     def read_value(key: str) -> dict[str, str]:
         try:
-            value = store.get(key)
+            value = leader.read(key)
+        except NotReadyError as error:
+            raise HTTPException(status_code=503, detail=str(error))
         except KeyError:
             raise HTTPException(status_code=404, detail="Key not found")
         return {"key": key, "value": value}
+
+    return app
+
+
+def create_follower_app(follower: Follower) -> FastAPI:
+    app = FastAPI()
+
+    @app.post("/replicate")
+    def replicate(body: ReplicateRequest) -> dict[str, int]:
+        try:
+            return {"last_index": follower.receive(body.entries)}
+        except MissingEntriesError:
+            raise HTTPException(status_code=409, detail="Entries are missing")
 
     return app

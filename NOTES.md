@@ -31,3 +31,19 @@ How each stage works, in plain English, with one likely interview question.
 **Question:** How do you tell a crash from real corruption?
 
 **Answer:** A line is written with its newline last, so a missing newline at the end of the file means the write was cut off. A complete line that fails its checksum, or a gap in the numbering, isn't what a cut-off write looks like, so I refuse to guess. A power cut can occasionally leave damage that looks like corruption. Then the server refuses to start, which is the safer mistake.
+
+## Stage 4: three servers and the two-of-three rule
+
+**What:** Server 1 is always the leader, and servers 2 and 3 are followers. The leader writes a save to its own disk, and one background thread per follower sends that follower whatever it is missing. A save is confirmed once two of the three servers have it on disk. Only then does it go into memory, where clients can read it.
+
+**Why:** With every confirmed save on two disks, losing any one server can't lose the only copy. Waiting for all three would be safer still, but then one broken server would stop every save.
+
+**How the rule is worked out:** Sort how far each server has got, highest first, and take the second number. If the servers are at 7, 5 and 2, two of them have reached 5, so everything up to 5 is confirmed.
+
+**Catching up:** A follower replies with the last entry it has, and the leader sends what comes after that. This makes normal copying and catching up after a crash the same code.
+
+**Leader restart:** The leader's log may end with saves that were never confirmed. It returns a 503 until a follower has everything in that log, so it never gives an answer it isn't sure of.
+
+**Question:** If a client gets a 503 saying "not confirmed", was the value saved?
+
+**Answer:** We don't know yet. It is in the leader's log, and it will be confirmed if a follower receives it later. The client can safely send the same save again if nobody else is writing to that key. Reporting it as failed would be wrong, because it could still appear later.
