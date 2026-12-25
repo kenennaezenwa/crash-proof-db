@@ -1,15 +1,12 @@
 import pytest
 from fastapi.testclient import TestClient
 
-import main
-from store import Store
+from main import create_app
 
 
 @pytest.fixture
-def client(monkeypatch):
-    # Give every test its own empty store so tests cannot affect each other.
-    monkeypatch.setattr(main, "store", Store())
-    return TestClient(main.app)
+def client(tmp_path):
+    return TestClient(create_app(tmp_path / "test.log"))
 
 
 def test_save_then_read(client):
@@ -35,3 +32,12 @@ def test_empty_string_returns_200(client):
 
 def test_save_without_value_is_rejected(client):
     assert client.put("/keys/name", json={}).status_code == 422
+
+
+def test_values_survive_a_restart(tmp_path):
+    before = TestClient(create_app(tmp_path / "test.log"))
+    before.put("/keys/name", json={"value": "Ada"})
+    before.put("/keys/name", json={"value": "Grace"})
+
+    after = TestClient(create_app(tmp_path / "test.log"))
+    assert after.get("/keys/name").json()["value"] == "Grace"
