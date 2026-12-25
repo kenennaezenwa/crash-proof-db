@@ -1,5 +1,6 @@
 import json
 import os
+import zlib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -11,6 +12,10 @@ class Entry:
     value: str
 
 
+class CorruptLogError(Exception):
+    """The log is damaged in a way a crash cannot explain."""
+
+
 class Log:
     """An append-only file with one save per line, oldest first."""
 
@@ -18,7 +23,7 @@ class Log:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._file = open(path, "a+b")
         self._failed = False
-        self.entries = self._load()
+        self.entries = self._recover()
 
     @property
     def last_index(self) -> int:
@@ -42,15 +47,37 @@ class Log:
     def close(self) -> None:
         self._file.close()
 
-    def _load(self) -> list[Entry]:
+    def _recover(self) -> list[Entry]:
+        """Read the file, removing a half-written last line left by a crash."""
         self._file.seek(0)
-        return [decode(line) for line in self._file]
+        lines = self._file.readlines()
+
+        # Every full line ends in a newline. A last line without one was cut off
+        # mid-write, so it was never confirmed and is safe to remove.
+        if lines and not lines[-1].endswith(b"\n"):
+            lines.pop()
+            self._file.truncate(sum(len(line) for line in lines))
+
+        entries = []
+        for index, line in enumerate(lines, start=1):
+            entry = decode(line)
+            if entry.index != index:
+                raise CorruptLogError(f"Expected entry {index}, found {entry.index}")
+            entries.append(entry)
+
+        # The old process may have died before its last fsync, so do one now.
+        os.fsync(self._file.fileno())
+        return entries
 
 
 def encode(entry: Entry) -> bytes:
     # json.dumps writes a newline inside a value as \n, so one entry is one line.
-    return json.dumps(asdict(entry)).encode() + b"\n"
+    data = json.dumps(asdict(entry)).encode()
+    return b"%08x %s\n" % (zlib.crc32(data), data)
 
 
 def decode(line: bytes) -> Entry:
-    return Entry(**json.loads(line))
+    checksum, _, data = line.rstrip(b"\n").partition(b" ")
+    if checksum != b"%08x" % zlib.crc32(data):
+        raise CorruptLogError(f"Checksum does not match: {line[:80]!r}")
+    return Entry(**json.loads(data))

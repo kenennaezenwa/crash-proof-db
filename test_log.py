@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from log import Entry, Log
+from log import CorruptLogError, Entry, Log, encode
 
 
 def test_entries_survive_reopening(tmp_path):
@@ -38,3 +38,39 @@ def test_no_more_writes_after_a_disk_failure(tmp_path, monkeypatch):
     assert log.last_index == 0
     with pytest.raises(OSError):
         log.append([Entry(1, "name", "Grace")])
+
+
+FIRST = Entry(1, "name", "Ada")
+SECOND = Entry(2, "name", "Grace")
+
+
+def test_recovery_from_a_crash_at_every_byte_of_the_last_line(tmp_path):
+    path = tmp_path / "test.log"
+    whole = encode(FIRST) + encode(SECOND)
+
+    for size in range(len(encode(FIRST)), len(whole)):
+        path.write_bytes(whole[:size])
+        log = Log(path)
+        assert log.entries == [FIRST]
+
+        # The log must still be usable after the repair.
+        log.append([SECOND])
+        log.close()
+        assert path.read_bytes() == whole
+
+
+def test_damaged_line_is_refused_and_left_alone(tmp_path):
+    path = tmp_path / "test.log"
+    damaged = encode(FIRST).replace(b"Ada", b"Bob") + encode(SECOND)
+    path.write_bytes(damaged)
+
+    with pytest.raises(CorruptLogError):
+        Log(path)
+    assert path.read_bytes() == damaged
+
+
+def test_missing_line_is_refused(tmp_path):
+    path = tmp_path / "test.log"
+    path.write_bytes(encode(SECOND))
+    with pytest.raises(CorruptLogError):
+        Log(path)
