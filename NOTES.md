@@ -47,3 +47,15 @@ How each stage works, in plain English, with one likely interview question.
 **Question:** If a client gets a 503 saying "not confirmed", was the value saved?
 
 **Answer:** We don't know yet. It is in the leader's log, and it will be confirmed if a follower receives it later. The client can safely send the same save again if nobody else is writing to that key. Reporting it as failed would be wrong, because it could still appear later.
+
+## Stage 5: testing real crashes
+
+**What:** `test_crash.py` starts three real server processes and kills all of them while saves are arriving. After a restart, it checks that every confirmed save is still there. A second test kills the followers one at a time and checks that they catch up.
+
+**Why:** The other tests run inside one Python process, so they can't show what happens when a server disappears without cleaning up.
+
+**What this doesn't prove:** Killing a program is not the same as a power cut. The operating system is still running, so it can finish writing data the program handed over. `fsync` is there for power cuts, but these tests only check that it is called.
+
+**Question:** What happens if the leader dies and never comes back?
+
+**Answer:** The system stops accepting saves and reads, because the leader is fixed. Every confirmed save is still on at least one follower, so no data is lost, but someone has to recover it by hand. Fixing that needs automatic leader election, like in Raft. It also needs a way to stop an old leader that comes back from still acting as leader.

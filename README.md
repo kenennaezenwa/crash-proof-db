@@ -1,0 +1,67 @@
+# crash-proof-db
+
+A small key-value database that keeps three copies of its data, written in Python with FastAPI. A save is confirmed only once two of the three servers have it on disk, so a confirmed save survives the loss of any one server.
+
+I built it to learn how replicated databases work, so it uses no database or consensus library. [NOTES.md](NOTES.md) explains each stage and the reasons behind it.
+
+## How a save works
+
+1. The client sends the save to the leader (server 1).
+2. The leader adds it to its log file and forces it to disk with `fsync`.
+3. The leader sends it to both followers, which do the same.
+4. Once one follower replies, two servers have the save on disk. The leader makes it readable and returns a 200.
+
+If no follower replies within 3 seconds, the client gets a 503. The save is then unconfirmed, and may still go through later.
+
+## Run it
+
+You need Python 3.10 or newer. These commands are for Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+Start each server in its own terminal, with the environment activated:
+
+```powershell
+python server.py 1
+python server.py 2
+python server.py 3
+```
+
+Then save and read a value:
+
+```powershell
+Invoke-RestMethod -Method Put http://127.0.0.1:8001/keys/name -ContentType application/json -Body '{"value": "Ada"}'
+Invoke-RestMethod http://127.0.0.1:8001/keys/name
+```
+
+Try stopping server 3 and saving again: it still works. Stop server 2 as well and saves return a 503 until one of them is back.
+
+## Test it
+
+```powershell
+python -m pytest
+```
+
+The tests include killing all three server processes while saves are arriving, then checking that every confirmed save is still there after a restart.
+
+## Files
+
+| File | Job |
+| --- | --- |
+| `store.py` | Holds confirmed values in memory |
+| `log.py` | Writes saves to disk and recovers them after a crash |
+| `leader.py` | Copies saves to followers and applies the two-of-three rule |
+| `follower.py` | Accepts copies from the leader |
+| `main.py` | The HTTP routes |
+| `server.py` | Starts one server |
+
+## Limits
+
+- The leader is fixed. If it stops, the database is unavailable until it returns.
+- If the leader's disk is lost, its log must be restored by hand. The leader refuses requests when it sees that a follower is ahead of it, but it can't detect every case.
+- The log is never compacted, so it keeps growing, and each server also holds the whole log in memory.
+- There is no login or encryption, so the servers only listen on `127.0.0.1`.

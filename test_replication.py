@@ -180,3 +180,27 @@ def test_leader_that_lost_its_log_refuses_requests(network, start_leader):
     eventually(lambda: second._follower_ahead)
     with pytest.raises(NotReadyError):
         second.read("name")
+
+
+def test_only_what_two_servers_have_is_confirmed(tmp_path):
+    log = Log(tmp_path / "a.log")
+    log.append([Entry(index, "count", str(index)) for index in range(1, 8)])
+    leader = Leader(log, {"b": None, "c": None})  # not started, so nothing is sent
+
+    def report(name, last_index):
+        with leader._changed:
+            leader._record_position(name, last_index)
+
+    # The leader has 7 entries. A follower that replies but is behind must not
+    # cause the rest to be confirmed.
+    report("b", 0)
+    assert leader._confirmed_index == 0
+    report("b", 2)
+    assert leader._confirmed_index == 2
+    report("c", 5)
+    assert leader._confirmed_index == 5
+    assert leader._store.get("count") == "5"
+
+    # A follower going backwards never unconfirms a save.
+    report("c", 0)
+    assert leader._confirmed_index == 5
